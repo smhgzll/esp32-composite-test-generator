@@ -94,6 +94,19 @@ pio run -t upload
 The first build downloads the compiler, so it takes a while. If the upload does not start, hold the
 **BOOT** button on the board until it does.
 
+**Without building:** download `esp32-composite-test-generator.bin` from the
+[latest release](https://github.com/smhgzll/esp32-composite-test-generator/releases/latest) and write it
+to address `0x0`:
+
+```sh
+pip install esptool
+python3 -m esptool --chip esp32 write_flash 0x0 esp32-composite-test-generator.bin
+```
+
+You can also do this in Chrome or Edge with [esptool-js](https://espressif.github.io/esptool-js/). This
+method resets the saved settings. To send pictures from a computer you still need the project files:
+use `git clone` as above, or download the source code from the release page.
+
 ### 3. Look at the TV
 
 Switch the TV to that input. The board starts with a PAL test card. The **BOOT** button works
@@ -277,6 +290,14 @@ pio run -t upload
 
 If the upload fails with `not in sync`, your board has the older bootloader. Use
 `pio run -e nano_old -t upload` instead.
+
+Without building: download `nano-composite-test-generator.hex` from the
+[latest release](https://github.com/smhgzll/esp32-composite-test-generator/releases/latest) and use
+`avrdude`, with your own port (and `-b 57600` for the older bootloader):
+
+```sh
+avrdude -c arduino -p m328p -b 115200 -P /dev/ttyUSB0 -D -U flash:w:nano-composite-test-generator.hex:i
+```
 
 You can also control it from a serial terminal at 115200 baud:
 
