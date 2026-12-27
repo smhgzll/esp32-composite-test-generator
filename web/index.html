@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Composite video test</title>
+<style>
+:root{--bg:#15171a;--panel:#1e2125;--line:#33383e;--text:#e8e6e1;--dim:#9aa0a6;--acc:#f2b134;--ok:#5fbf7f;--bad:#e5695b;--r:6px}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,sans-serif}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid var(--line)}
+h1{font-size:17px;margin:0 auto 0 0;font-weight:600}
+h2{font-size:13px;margin:0 0 8px;color:var(--dim);font-weight:600}
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;padding:20px;max-width:1200px;margin:auto}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr);padding:12px}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:14px}
+button,select,input{font:inherit;color:inherit;background:#2a2e33;border:1px solid var(--line);border-radius:var(--r);padding:7px 11px;min-height:36px}
+button{cursor:pointer}
+button:hover:not(:disabled){border-color:var(--dim)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button:disabled{opacity:.45;cursor:default}
+button.on{background:var(--acc);border-color:var(--acc);color:#1b1503;font-weight:600}
+input[type=range]{padding:0;width:100%;min-height:24px;accent-color:var(--acc)}
+input[type=text],input[type=password]{width:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px}
+.grid button{text-align:left;padding:7px 9px}
+label.f{display:grid;grid-template-columns:110px 1fr 48px;gap:8px;align-items:center;margin:6px 0}
+label.f output{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}
+#screen{position:relative;background:#000;border-radius:var(--r);overflow:hidden;aspect-ratio:4/3;width:100%}
+#screen canvas{width:100%;height:100%;display:block}
+#screen p{position:absolute;inset:0;display:grid;place-content:center;text-align:center;margin:0;color:var(--dim);padding:20px}
+#stat{display:flex;gap:16px;flex-wrap:wrap;color:var(--dim);margin:10px 0 14px;font-variant-numeric:tabular-nums;min-height:22px}
+#stat b{color:var(--text);font-weight:600}
+#link{color:var(--dim)}#link.ok{color:var(--ok)}#link.bad{color:var(--bad)}
+.note{color:var(--dim);font-size:13px;margin:8px 0 0}
+#msg{color:var(--bad);margin:8px 0 0;min-height:0}
+#msg:empty{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>Composite video test</h1>
+  <span id="link" role="status">Not connected</span>
+  <input id="host" type="text" aria-label="ESP32 address" style="width:150px" value="192.168.4.1">
+  <button id="wifi">Connect by WiFi</button>
+  <button id="usb">Connect by USB</button>
+</header>
+<main>
+<div>
+  <div id="screen"><canvas id="cv" width="304" height="288" hidden></canvas><canvas id="pv" hidden></canvas><p id="hint">Board not connected</p></div>
+  <div id="stat"></div>
+  <section>
+    <h2>Picture source</h2>
+    <div class="row">
+      <button id="sScreen">Capture screen</button>
+      <button id="sFile">Open image or video</button>
+      <button id="sCam">Camera</button>
+      <button id="sStop" disabled>Stop</button>
+      <input id="file" type="file" accept="image/*,video/*" hidden>
+    </div>
+    <p id="msg" role="alert"></p>
+    <p class="note">You can also drop a file on the page, or paste an image with Ctrl+V.</p>
+  </section>
+  <section>
+    <h2>Test patterns (made by the ESP32)</h2>
+    <div class="grid" id="patterns"></div>
+  </section>
+</div>
+<div>
+  <section>
+    <h2>TV standard</h2>
+    <div class="grid" id="stds"></div>
+    <div class="row" style="margin-top:10px">
+      <button data-cmd="scan i">Interlaced</button><button data-cmd="scan p">Progressive</button>
+      <button id="color">Color</button>
+    </div>
+    <label class="f">Output level <input id="gain" type="range" min="50" max="260" step="5" value="100"><output>100%</output></label>
+    <p class="note">100% aims for the standard 1 V. Raise it if the TV picture is dark.</p>
+    <button id="save" style="margin-top:8px">Save as start-up settings</button>
+  </section>
+  <section>
+    <h2>Picture transfer</h2>
+    <label class="f">Scaling <select id="fit"><option value="fit">Fit</option><option value="crop">Fill</option><option value="stretch">Stretch</option></select><output></output></label>
+    <label class="f">TV shape <select id="aspect"><option value="1.3333">4:3</option><option value="1.7778">16:9</option></select><output></output></label>
+    <label class="f">Border <input id="margin" type="range" min="0" max="10" value="0"><output>0%</output></label>
+    <label class="f">Target fps <input id="fps" type="range" min="2" max="25" value="25"><output>25</output></label>
+    <label class="f">Best quality <input id="quality" type="range" min="20" max="95" value="80"><output>80</output></label>
+    <p class="note">Tube TVs cut off the edges. Set the border to 5% when you show a desktop.</p>
+  </section>
+  <section>
+    <h2>Connect the ESP32 to your home WiFi</h2>
+    <div style="display:grid;gap:8px">
+      <input id="ssid" type="text" placeholder="Network name" aria-label="Network name" autocomplete="off">
+      <input id="pass" type="password" placeholder="Password" aria-label="Password" autocomplete="off">
+      <div class="row"><button id="netSave">Save and restart</button><button id="netAp">Use its own network</button></div>
+    </div>
+  </section>
+</div>
+</main>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const enc = new TextEncoder(), dec = new TextDecoder();
+let info = {w: 304, h: 288, maxjpeg: 16384}, link = null;
+
+function msg(t) { $('#msg').textContent = t || ''; }
+
+// ---------------------------------------------------------------- protocol
+const crcTable = Uint32Array.from({length: 256}, (_, i) => {
+  for (let k = 0; k < 8; k++) i = i & 1 ? 0xEDB88320 ^ i >>> 1 : i >>> 1;
+  return i >>> 0;
+});
+function packet(type, seq, data) {
+  const p = new Uint8Array(13 + data.length), v = new DataView(p.buffer);
+  p.set([0xC5, 0x5B, type, seq]);
+  v.setUint32(4, data.length, true);
+  p[8] = p.slice(0, 8).reduce((a, b) => a ^ b, 0xA5);
+  p.set(data, 9);
+  let c = ~0;
+  for (const b of data) c = crcTable[(c ^ b) & 255] ^ c >>> 8;
+  v.setUint32(9 + data.length, ~c >>> 0, true);
+  return p;
+}
+
+class WsLink {
+  constructor(url) { this.url = url; this.name = 'WiFi'; }
+  open() {
+    return new Promise((ok, no) => {
+      const s = this.s = new WebSocket(this.url);
+      s.binaryType = 'arraybuffer';
+      const t = setTimeout(() => s.close(), 6000);
+      s.onopen = () => { clearTimeout(t); ok(); };
+      s.onmessage = e => onLine(typeof e.data === 'string' ? e.data : dec.decode(e.data));
+      s.onclose = () => { clearTimeout(t); no(new Error('could not connect')); closed(this); };
+    });
+  }
+  // The ESP32 accepts WebSocket messages of up to 2 KB.
+  async write(d) { for (let i = 0; i < d.length; i += 2048) this.s.send(d.subarray(i, i + 2048)); }
+  close() { this.s.close(); }
+}
+
+class UsbLink {
+  constructor() { this.name = 'USB'; }
+  async open() {
+    this.p = await navigator.serial.requestPort();
+    await this.p.open({baudRate: 921600, bufferSize: 65536});
+    await this.p.setSignals({dataTerminalReady: false, requestToSend: false}).catch(() => {});
+    this.w = this.p.writable.getWriter();
+    this.r = this.p.readable.getReader();
+    (async () => {
+      let buf = '';
+      try {
+        for (;;) {
+          const {value, done} = await this.r.read();
+          if (done) break;
+          buf += dec.decode(value, {stream: true});
+          const lines = buf.split('\n');
+          buf = lines.pop();
+          lines.forEach(onLine);
+        }
+      } catch (e) {}
+      closed(this);
+    })();
+  }
+  write(d) { return this.w.write(d); }
+  async close() {
+    await this.r.cancel().catch(() => {});
+    this.r.releaseLock(); this.w.releaseLock();
+    await this.p.close().catch(() => {});
+  }
+}
+
+let attempt = 0;
+async function connect(l) {
+  const me = ++attempt;
+  if (link) { const old = link; link = null; await old.close(); }
+  $('#link').className = '';
+  $('#link').textContent = 'Connecting…';
+  try {
+    await l.open();
+  } catch (e) {
+    if (me !== attempt) return false;
+    $('#link').className = 'bad';
+    $('#link').textContent = 'Could not connect';
+    return false;
+  }
+  if (me !== attempt) { l.close(); return false; }   // another connection was chosen meanwhile
+  link = l;
+  flight.clear();
+  if (l.name === 'USB') { $('#fps').value = 12; $('#fps').oninput(); }
+  // Opening a USB port may reset the board, so ask until it answers.
+  for (let i = 0; i < 12 && link === l; i++) {
+    const got = new Promise(r => { onInfo = () => r(true); setTimeout(r, 600); });
+    cmd('list'); cmd('info');
+    if (await got) return true;
+  }
+  if (link === l) { $('#link').className = 'bad'; $('#link').textContent = 'The board does not answer'; }
+  return false;
+}
+function closed(l) {
+  if (l !== link) return;
+  link = null;
+  $('#link').className = 'bad';
+  $('#link').textContent = 'Connection lost';
+  preview();
+  if (l.home) again(l, attempt);
+}
+// The server that sent this page went away (restart, reset): keep trying.
+async function again(l, seen) {
+  await new Promise(r => setTimeout(r, 1500));
+  if (link || attempt !== seen) return;              // connected by hand
+  if (!await connect(l) && !link && attempt === seen + 1) again(l, seen + 1);
+}
+function cmd(t) { if (link) link.write(enc.encode(t + '\n')); else msg('Connect to the ESP32 first.'); }
+
+let onInfo = () => {};
+function onLine(t) {
+  t = t.trim();
+  if (t[0] !== '{') return;
+  let m;
+  try { m = JSON.parse(t); } catch (e) { return; }
+  if ('ack' in m) { flight.delete(m.ack); shown++; }
+  else if ('nak' in m) { flight.delete(m.nak); failed++; lastErr = m.err; }
+  else if (m.type === 'info') { info = m; showInfo(); onInfo(); }
+  else if (m.type === 'list') showList(m);
+  else if (m.type === 'error') msg(m.err);
+  else if (m.type === 'wifi' && m.rebooting) msg('Saved. The ESP32 is restarting; open http://cvbs.local on the new network.');
+}
+
+function showList(m) {
+  const fill = (el, items, c) => {
+    el.replaceChildren(...items.map(([id, name]) => {
+      const b = document.createElement('button');
+      b.textContent = name; b.dataset.id = id;
+      b.onclick = () => { if (c === 'pattern') stop(); msg(); cmd(c + ' ' + id); };
+      return b;
+    }));
+  };
+  fill($('#stds'), m.stds, 'std');
+  fill($('#patterns'), m.patterns, 'pattern');
+  showInfo();
+}
+function showInfo() {
+  $('#link').className = 'ok';
+  $('#link').textContent = `${link ? link.name : ''} connected, ${info.name}` + (info.ip && info.ip !== '0.0.0.0' ? `, ${info.ip}` : '');
+  for (const b of $('#stds').children) b.classList.toggle('on', b.dataset.id === info.std);
+  for (const b of $('#patterns').children) b.classList.toggle('on', b.dataset.id === info.mode);
+  for (const b of document.querySelectorAll('[data-cmd^=scan]')) b.classList.toggle('on', b.dataset.cmd.endsWith(info.scan));
+  $('#color').classList.toggle('on', info.color);
+  if (document.activeElement !== $('#gain')) { $('#gain').value = info.gain; $('#gain').nextElementSibling.value = info.gain + '%'; }
+  if (cv.width !== info.w || cv.height !== info.h) { cv.width = info.w; cv.height = info.h; sentStill = haveView = false; }
+  preview();
+}
+
+// ------------------------------------------------------- pattern preview
+// <pattern> The same pictures as esp32/src/patterns.cpp; sim/test.py compares both.
+const GLYPHS = ' -./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', FONT = '00000000000808080808006060000020100804023e5149453e00427f400042615149462141454b311814127f1027454545393c4a49493001710905033649494936064949291e7e1111117e7f494949363e414141227f4141221c7f494949417f090909013e4149497a7f0808087f00417f41002040413f017f081422417f404040407f020c027f7f0408107f3e4141413e7f090909063e4151215e7f09192946464949493101017f01013f4040403f1f2040201f3f4038403f631408146307087008076151494543';
+// o: the device's info reply, t: field number for moving patterns.
+// Returns {w, h, d: RGBA}, to be stretched over the screen; null if unknown.
+function drawPattern(id, o, t) {
+  const W = o.w, H = o.h, L = o.lines === 625, black = [0, 0, 0], white = [255, 255, 255], grey = v => [v, v, v];
+  const mix = (c, k) => [c >> 2 & 1, c >> 1 & 1, c & 1].map(v => v * k * 255);
+  const int = Math.trunc, edge = (i, n) => int(i * W / n) + 2 & ~3;
+  let w, h, d;
+  const size = (a, b) => { w = a; h = b; d = new Uint8ClampedArray(4 * a * b).fill(255); };
+  const box = (x0, y0, x1, y1, c) => {
+    if (!o.color) c = grey(.299 * c[0] + .587 * c[1] + .114 * c[2]);
+    x0 = Math.max(0, x0); x1 = Math.min(w, x1); y1 = Math.min(h, y1);
+    for (let y = Math.max(0, y0); y < y1; y++)
+      for (let x = x0, i = 4 * (y * w + x0); x < x1; x++, i += 4) d[i] = c[0], d[i + 1] = c[1], d[i + 2] = c[2];
+  };
+  const part = (a, b, from, to, c) => box(a, Math.round(from * h), b, Math.round(to * h), c);
+  const bars = (from, to, order, k, first) =>
+    order.forEach((c, i) => part(edge(i, order.length), edge(i + 1, order.length), from, to, mix(c, i ? k : first)));
+  const fill = c => box(0, 0, w, h, c);
+  const curve = f => {                    // full bandwidth luma line, x = 0..1
+    size(1456, 1);
+    for (let x = 0; x < w; x++) box(x, 0, x + 1, 1, grey(255 * f((x + .5) / w)));
+  };
+  const us = o.std === 'paln' ? 51.9 : 51.4;     // length of the picture part of a line
+  const EIGHT = [7, 6, 3, 2, 5, 4, 1, 0], {PI, sin, cos, abs} = Math;
+  size(W, 2 * H);
+
+  const draw = {
+    bars() { bars(0, 1, EIGHT, .75, 1); },
+    bars100() { bars(0, 1, EIGHT, 1, 1); },
+    barsred() { bars(0, .5, EIGHT, .75, 1); part(0, w, .5, 1, mix(4, .75)); },
+    smpte() {
+      bars(0, .67, [7, 6, 3, 2, 5, 4, 1], .75, .75);
+      bars(.67, .75, [1, 0, 5, 0, 3, 0, 7], .75, .75);
+      const low = (a, b, n, c) => part(edge(a, n), edge(b, n), .75, 1, c);
+      low(0, 1, 1, black);
+      low(0, 5, 28, [-49, 14, 57]); low(5, 10, 28, white); low(10, 15, 28, [32, -33, 87]);     // -I, +Q
+      low(63, 67, 84, grey(5)); low(71, 75, 84, grey(10));
+    },
+    ramp() { for (let x = 0; x < w; x++) box(x, 0, x + 1, h, grey(int(x * 255 / (w - 1)))); },
+    steps() { for (let i = 0; i < 11; i++) box(int(i * w / 11), 0, int((i + 1) * w / 11), h, grey(25.5 * i)); },
+    grid() {
+      fill(black);
+      for (let i = 0; i <= 16; i++) { const x = int(i * (w - 2) / 16); box(x, 0, x + 2, h, white); }
+      for (let i = 0; i <= 12; i++) { const y = int(i * (h - 2) / 12); box(0, y, w, y + 2, white); }
+    },
+    checker() {
+      for (let r = 0; r < 12; r++)
+        for (let i = 0; i < 16; i++) part(int(i * w / 16), int((i + 1) * w / 16), r / 12, (r + 1) / 12, i + r & 1 ? white : black);
+    },
+    window() { fill(black); part(int(w / 4), int(w * 3 / 4), .25, .75, white); },
+    interlace() {                          // progressive scan only ever shows one of the two fields
+      fill(o.scan === 'p' && !L ? white : black);
+      if (o.scan !== 'p') for (let y = 1; y < h; y += 2) box(0, y, w, y + 1, white);
+    },
+    multiburst() {
+      const f = L ? [.5, 1, 2, 4, 4.8, 5.8] : [.5, 1.25, 2, 3, 3.58, 4.1];
+      curve(x => {
+        const k = int(x * 7), p = x * 7 - k;
+        if (!k) return p < .5 ? 1 : p < .75 ? 0 : .5;
+        return p > .1 && p < .9 ? .5 + .35 * sin(2 * PI * f[k - 1] * (p - .1) * us / 7) : .5;
+      });
+    },
+    sweep() {
+      curve(x => {                         // phase = integral of 0.1 .. 6 MHz
+        const f = .1 + 5.9 * x;
+        return f % 1 < 5.9 / w && f >= 1 ? 1 : .5 + .35 * sin(2 * PI * us * (.1 * x + 2.95 * x * x));
+      });
+    },
+    pulsebar() {
+      const T = L ? .1 : .125, rise = v => v <= 0 ? 0 : v >= 2 * T ? 1 : .5 - .5 * cos(PI * v / (2 * T));
+      curve(x => {
+        const v = x * us, p = abs(v - .22 * us);
+        return (p < 2 * T ? .5 + .5 * cos(PI * p / (2 * T)) : 0) + rise(v - .4 * us) - rise(v - .88 * us);
+      });
+    },
+    motion() {
+      const tri = (v, r) => (v %= 2 * r) < r ? v : 2 * r - v;
+      size(W, H); fill(grey(64));
+      const b = t * 4 % w & ~3, x = tri(t * 2, w - 40) & ~3, y = tri(t, h - 40) & ~1;
+      box(b, 0, b + 8, h, white); box(x, y, x + 40, y + 40, [255, 204, 0]);
+    },
+    card() {
+      size(W, H); fill(grey(96));
+      for (let i = 0; i <= 16; i++) { const x = int(i * (w - 2) / 16); box(x, 0, x + 2, h, grey(235)); }
+      for (let i = 0; i <= 12; i++) { const y = int(i * (h - 1) / 12); box(0, y, w, y + 1, grey(235)); }
+      const ry = h * 5 / 12, rx = w * 5 / 16;
+      for (let y = 0; y < h; y++) {
+        const dy = (y + .5 - h / 2) / ry, v = (dy + 1) / 2;
+        if (abs(dy) >= 1) continue;
+        const half = Math.round(rx * Math.sqrt(1 - dy * dy));
+        for (let x = w / 2 - half; x < w / 2 + half; x++) {
+          const u = (x - w / 2) / (2 * rx) + .5, six = Math.max(0, Math.min(5, int(u * 6)));
+          box(x, y, x + 1, y + 1, v < .18 ? white : v < .3 ? black : v < .55 ? mix([6, 3, 2, 5, 4, 1][six], .75) :
+            v < .7 ? grey(six * 51) : v < .84 ? (int(x / Math.max(1, 4 - int(u * 4))) & 1 ? white : black) : mix(4, .75));
+        }
+      }
+      const sx = w < 280 ? 1 : 2, cut = o.name.lastIndexOf(' ');
+      const text = (y, s) => {
+        let x = w / 2 - int(s.length * 6 * sx / 2);
+        for (const ch of s.toUpperCase()) {
+          const g = GLYPHS.indexOf(ch);
+          for (let i = 0; g >= 0 && i < 5; i++)
+            for (let j = 0, bits = parseInt(FONT.substr(10 * g + 2 * i, 2), 16); j < 7; j++)
+              if (bits >> j & 1) box(x + i * sx, y + 2 * j, x + (i + 1) * sx, y + 2 * j + 2, white);
+          x += 6 * sx;
+        }
+      };
+      text(int(h / 2 - ry + 2 * ry * .3 - 19), o.name.slice(0, cut));
+      text(int(h / 2 - ry + 2 * ry * .87), o.name.slice(cut + 1));
+    },
+    white() { fill(white); }, gray() { fill(grey(127.5)); }, black() { fill(black); },
+    red() { fill(mix(4, .75)); }, green() { fill(mix(2, .75)); }, blue() { fill(mix(1, .75)); },
+  };
+  if (Object.hasOwn(draw, id)) draw[id]();
+  else if (/^[0-9a-f]{6}$/i.test(id)) fill([0, 2, 4].map(i => parseInt(id.substr(i, 2), 16)));
+  else return null;
+  return {w, h, d};
+}
+// </pattern>
+
+let drawn = '', moving = false, haveView = false;
+// What the TV shows: our own picture, or the pattern the device is generating.
+function preview() {
+  if (!src && info.mode !== 'stream') haveView = false;
+  const own = !!src || haveView, pv = $('#pv');
+  let pat = !own && link && info.mode && info.mode !== 'stream';
+  if (pat) {
+    const move = info.mode === 'motion', key = [info.mode, info.std, info.scan, info.color].join();
+    if (move || key !== drawn) {
+      const p = drawPattern(info.mode, info, Math.floor(performance.now() * (info.lines === 625 ? .05 : .06)) % 100000);
+      if (p) {
+        if (pv.width !== p.w || pv.height !== p.h) { pv.width = p.w; pv.height = p.h; }
+        pv.getContext('2d').putImageData(new ImageData(p.d, p.w, p.h), 0, 0);
+      }
+      drawn = p ? key : '';
+      pat = !!p;
+    }
+    if (move && !moving) { moving = true; requestAnimationFrame(() => { moving = false; preview(); }); }
+  }
+  cv.hidden = !own; pv.hidden = !pat; $('#hint').hidden = own || pat;
+  if (!own && !pat) $('#hint').textContent = !link ? 'Board not connected' : info.mode === 'stream' ? 'Another page or program is sending pictures to the board' : '';
+}
+
+// ------------------------------------------------------------- picture stream
+// Frames are scaled and compressed in a worker: a hidden tab (you are looking at
+// the window being captured) would otherwise be throttled to one per second.
+const worker = new Worker(URL.createObjectURL(new Blob([`
+  let c, timer;
+  onmessage = async ({data: m}) => {
+    if (m.fps) { clearInterval(timer); timer = setInterval(() => postMessage({tick: 1}), 1000 / m.fps); return; }
+    if (!c || c.width !== m.w || c.height !== m.h) c = new OffscreenCanvas(m.w, m.h);
+    const g = c.getContext('2d');
+    g.fillStyle = '#000'; g.fillRect(0, 0, m.w, m.h);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(m.img, ...m.at);
+    m.img.close();
+    let q = m.q, b;
+    do { b = await c.convertToBlob({type: 'image/jpeg', quality: q / 100}); q -= 8; } while (b.size > m.max && q > 5);
+    const buf = await b.arrayBuffer(), view = c.transferToImageBitmap();
+    postMessage({jpeg: buf, view, q: q + 8}, [buf, view]);
+  };`], {type: 'text/javascript'})));
+
+const cv = $('#cv'), flight = new Map();
+let src = null, stream = null, busy = false, sentStill = false, seq = 0, quality = 80;
+let shown = 0, failed = 0, bytes = 0, lastErr = '', late = 0;
+
+function place(sw, sh) {
+  const W = info.w, H = info.h, m = 1 - 2 * $('#margin').value / 100, mode = $('#fit').value, a = +$('#aspect').value;
+  let w = 1, h = 1;                                  // fractions of the screen
+  if (mode !== 'stretch') {
+    const r = sw / sh / a;
+    if ((r > 1) === (mode === 'fit')) h = 1 / r; else w = r;
+  }
+  w *= m * W; h *= m * H;
+  return [(W - w) / 2, (H - h) / 2, w, h];
+}
+async function grab() {
+  if (!src || !link || busy) return;
+  const now = performance.now();
+  for (const [s, t] of flight) if (now - t > 2000) { flight.delete(s); failed++; lastErr = 'timeout'; }
+  if (flight.size >= 2) { late++; return; }
+  const still = !(src instanceof HTMLVideoElement);
+  if (still && sentStill) return;
+  const w = still ? src.width : src.videoWidth, h = still ? src.height : src.videoHeight;
+  if (!w || (!still && src.readyState < 2)) return;
+  busy = true;
+  sentStill = true;
+  try {
+    // Scale down early; a 4K screen need not be copied to the worker.
+    const k = Math.min(1, 2 * Math.max(info.w / w, info.h / h));
+    const img = await createImageBitmap(src, k < 1 ? {resizeWidth: Math.round(w * k), resizeHeight: Math.round(h * k), resizeQuality: 'medium'} : {});
+    worker.postMessage({img, w: info.w, h: info.h, at: place(w, h), q: still ? 92 : quality, max: info.maxjpeg}, [img]);
+  } catch (e) { busy = false; }
+}
+worker.onmessage = async ({data: m}) => {
+  if (m.tick) return grab();
+  if (cv.width === m.view.width && cv.height === m.view.height) { cv.getContext('2d').drawImage(m.view, 0, 0); haveView = true; }
+  else sentStill = false;                            // standard changed meanwhile
+  if (link && src) {
+    seq = seq + 1 & 255;
+    flight.set(seq, performance.now());
+    bytes += m.jpeg.byteLength;
+    if (src instanceof HTMLVideoElement) quality = m.q;
+    if (info.mode !== 'stream') { info.mode = 'stream'; showInfo(); }
+    try { await link.write(packet(1, seq, new Uint8Array(m.jpeg))); } catch (e) {}
+  }
+  busy = false;
+};
+
+setInterval(() => {
+  const best = +$('#quality').value;
+  // Too many missed ticks: smaller frames. Otherwise creep back up.
+  if (late > $('#fps').value * .15) quality = Math.max(20, quality - 6); else quality = Math.min(best, quality + 2);
+  late = 0;
+  $('#stat').innerHTML = src ? `<span><b>${shown}</b> fps</span><span><b>${(bytes / 1024).toFixed(0)}</b> KB/s</span><span>quality <b>${quality}</b></span><span>${info.w}×${info.h}</span>` +
+    (failed ? `<span>errors <b>${failed}</b></span>` : '') : '';
+  if (failed && lastErr) $('#stat').lastChild.append(' (' + lastErr + ')');
+  shown = bytes = failed = 0;
+}, 1000);
+// Keeps up with changes made elsewhere (BOOT button, another browser).
+setInterval(() => { if (link && $('#link').className === 'ok') cmd('info'); }, 2000);
+
+function stop() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (src instanceof HTMLVideoElement) { src.pause(); if (src.src) URL.revokeObjectURL(src.src); src.srcObject = null; }
+  stream = src = null;
+  $('#sStop').disabled = true;
+  preview();                                         // the TV keeps the last frame, so do we
+}
+function start(s) {
+  src = s; sentStill = false; quality = +$('#quality').value;
+  $('#sStop').disabled = false;
+  haveView = false;
+  cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+  preview();
+  if (!link) msg('Source ready. It will be sent once the ESP32 is connected.');
+}
+async function startVideo(set) {
+  const v = document.createElement('video');
+  v.muted = v.playsInline = v.loop = true;
+  set(v);
+  await v.play();
+  start(v);
+}
+async function openFile(f) {
+  if (!f) return;
+  stop(); msg();
+  try {
+    if (f.type.startsWith('video/')) await startVideo(v => { v.src = URL.createObjectURL(f); });
+    else start(await createImageBitmap(f));
+  } catch (e) { msg('Could not open the file: ' + f.name); }
+}
+async function capture(get, what) {
+  msg();
+  if (!navigator.mediaDevices || (what === 'Screen' && !navigator.mediaDevices.getDisplayMedia))
+    return msg(`${what} capture is blocked at this address: browsers only allow it on a secure page. Run "python3 pc/cvbs.py serve" on your computer and open http://localhost:8000.`);
+  try {
+    const s = await get();
+    stop();
+    stream = s;
+    s.getVideoTracks()[0].onended = stop;
+    await startVideo(v => { v.srcObject = s; });
+  } catch (e) { if (e.name !== 'NotAllowedError') msg(`${what} capture failed: ${e.message}`); }
+}
+
+$('#sScreen').onclick = () => capture(() => navigator.mediaDevices.getDisplayMedia({video: {frameRate: 25}, audio: false}), 'Screen');
+$('#sCam').onclick = () => capture(() => navigator.mediaDevices.getUserMedia({video: {width: 640, height: 480}}), 'Camera');
+$('#sFile').onclick = () => $('#file').click();
+$('#file').onchange = e => { openFile(e.target.files[0]); e.target.value = ''; };
+$('#sStop').onclick = stop;
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); openFile(e.dataTransfer.files[0]); });
+addEventListener('paste', e => { const f = [...e.clipboardData.files][0]; if (f) openFile(f); });
+
+// ------------------------------------------------------------------ settings
+$('#fps').oninput = () => { $('#fps').nextElementSibling.value = $('#fps').value; worker.postMessage({fps: +$('#fps').value}); };
+$('#quality').oninput = () => { quality = +$('#quality').value; $('#quality').nextElementSibling.value = quality; };
+$('#margin').oninput = () => { $('#margin').nextElementSibling.value = $('#margin').value + '%'; sentStill = false; };
+$('#fit').onchange = () => { sentStill = false; };
+$('#aspect').onchange = () => { sentStill = false; $('#screen').style.aspectRatio = $('#aspect').value; };
+$('#gain').oninput = () => { $('#gain').nextElementSibling.value = $('#gain').value + '%'; };
+$('#gain').onchange = () => { cmd('gain ' + $('#gain').value); $('#gain').blur(); sentStill = false; };
+for (const b of document.querySelectorAll('[data-cmd]')) b.onclick = () => { cmd(b.dataset.cmd); sentStill = false; };
+$('#color').onclick = () => { cmd('color ' + (info.color ? 'off' : 'on')); sentStill = false; };
+$('#save').onclick = () => cmd('save');
+const quote = s => '"' + s.replace(/"/g, '') + '"';
+$('#netSave').onclick = () => { if ($('#ssid').value) cmd(`wifi ${quote($('#ssid').value)} ${quote($('#pass').value)}`); else msg('Enter the network name.'); };
+$('#netAp').onclick = () => cmd('wifi off');
+$('#wifi').onclick = () => { msg(); connect(new WsLink(`ws://${$('#host').value.trim()}/ws`)); };
+$('#usb').onclick = () => {
+  if (!navigator.serial) return msg('This browser cannot use USB serial ports. Use Chrome or Edge, or run the bridge: "python3 pc/cvbs.py serve".');
+  msg(); connect(new UsbLink());
+};
+$('#fps').oninput();
+// Served by the ESP32 or by cvbs.py: connect straight back.
+if (location.protocol === 'http:') {
+  if (!/^(localhost|127\.)/.test(location.hostname)) $('#host').value = location.host;
+  const l = new WsLink(`ws://${location.host}/ws`);
+  l.home = true;
+  if (/^(localhost|127\.)/.test(location.hostname)) l.name = 'Bridge';
+  connect(l).then(ok => { if (!ok) { $('#link').className = ''; $('#link').textContent = 'Not connected'; } });
+}
+</script>
+</body>
+</html>

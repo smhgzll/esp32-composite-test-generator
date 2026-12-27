@@ -1,0 +1,5 @@
+.pio/
+__pycache__/
+esp32/src/web_page.h
+yedek/
+gallery/originals/
